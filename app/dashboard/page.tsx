@@ -9,6 +9,7 @@ import {
 } from "@/lib/youtube";
 
 import { DashboardView } from "./DashboardView";
+import { fetchGoals, settleGoals } from "@/lib/goal-store";
 
 export default async function DashboardPage() {
   const supabase = createClient();
@@ -60,6 +61,8 @@ export default async function DashboardPage() {
 
   const rows = (sessions ?? []) as SessionRow[];
   const belts = (history ?? []) as BeltHistoryRow[];
+  // Goals: anything the log has settled since the last visit is recorded now.
+  const goals = await settleGoals(supabase, user!.id, await fetchGoals(supabase, user!.id), rows, now);
 
   // --- Study shelves (YouTube; ships dark until YOUTUBE_API_KEY is set) ---
   let studyShelves: { tag: string; title: string; videos: StudyVideo[] }[] = [];
@@ -102,6 +105,7 @@ export default async function DashboardPage() {
         now={now}
         studyShelves={studyShelves}
         showFeedback={showFeedback}
+        goals={goals}
       />
     </AppShell>
   );

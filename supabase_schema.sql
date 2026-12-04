@@ -2333,3 +2333,98 @@ drop trigger if exists belt_history_keep_start_earliest on public.belt_history;
 create trigger belt_history_keep_start_earliest
   after insert or update of promoted_on on public.belt_history
   for each row execute function public.belt_history_keep_start_earliest();
+
+-- ============================================================
+-- v23: Goals — commitments measured from the log
+-- ============================================================
+-- A goal stores only its definition (what, how much, by when). Progress is
+-- never stored: the app computes it from sessions every time (lib/goals.ts).
+-- status/ended_on/result are written once, when the log settles the goal or
+-- the athlete ends it, so finished goals can sit on the journey timeline.
+create table if not exists public.goals (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null references auth.users(id) on delete cascade,
+  kind         text not null check (kind in ('consistency','leak','weapon','focus','event')),
+  submission   text check (submission is null or char_length(submission) between 1 and 60),
+  category     text check (category is null or category in
+                 ('guard','passing','sweeps','escapes','takedowns','back','top_control','leg_locks','submissions')),
+  label        text check (label is null or char_length(label) <= 80),
+  target_count integer not null default 0 check (target_count between 0 and 1000),
+  per_sessions integer check (per_sessions is null or per_sessions between 1 and 50),
+  baseline     numeric,
+  starts_on    date not null default current_date,
+  due_on       date,
+  status       text not null default 'active' check (status in ('active','achieved','missed','ended')),
+  ended_on     date,
+  result       text check (result is null or char_length(result) <= 200),
+  created_at   timestamptz not null default now()
+);
+create index if not exists goals_user_idx on public.goals (user_id, status, created_at desc);
+
+alter table public.goals enable row level security;
+
+drop policy if exists "goals_select_own" on public.goals;
+create policy "goals_select_own" on public.goals
+  for select to authenticated using (auth.uid() = user_id);
+drop policy if exists "goals_insert_own" on public.goals;
+create policy "goals_insert_own" on public.goals
+  for insert to authenticated with check (auth.uid() = user_id);
+drop policy if exists "goals_update_own" on public.goals;
+create policy "goals_update_own" on public.goals
+  for update to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+drop policy if exists "goals_delete_own" on public.goals;
+create policy "goals_delete_own" on public.goals
+  for delete to authenticated using (auth.uid() = user_id);
+
+-- At most three active goals per athlete, whichever door they come through.
+create or replace function public.goals_enforce_cap()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'active' and (
+    select count(*) from public.goals g
+     where g.user_id = new.user_id and g.status = 'active' and g.id <> new.id
+  ) >= 3 then
+    raise exception 'too_many_goals';
+  end if;
+  return new;
+end $$;
+drop trigger if exists goals_enforce_cap on public.goals;
+create trigger goals_enforce_cap
+  before insert or update of status on public.goals
+  for each row execute function public.goals_enforce_cap();
+
+-- AI connector (MCP) access, scoped to the token's owner.
+create or replace function public.mcp_goals(p_access_hash text)
+returns setof public.goals language plpgsql security definer set search_path = public as $$
+declare uid uuid;
+begin
+  uid := public.oauth_authenticate(p_access_hash, 'read');
+  return query select g.* from public.goals g where g.user_id = uid order by g.created_at desc limit 50;
+end $$;
+grant execute on function public.mcp_goals(text) to anon, authenticated;
+
+create or replace function public.mcp_create_goal(p_access_hash text, p_row jsonb)
+returns setof public.goals language plpgsql security definer set search_path = public as $$
+declare uid uuid;
+begin
+  uid := public.oauth_authenticate(p_access_hash, 'write');
+  return query
+    insert into public.goals (user_id, kind, submission, category, label, target_count, per_sessions, baseline, starts_on, due_on)
+    values (uid, p_row->>'kind', p_row->>'submission', p_row->>'category', p_row->>'label',
+            coalesce((p_row->>'target_count')::int, 0), (p_row->>'per_sessions')::int, (p_row->>'baseline')::numeric,
+            coalesce((p_row->>'starts_on')::date, current_date), (p_row->>'due_on')::date)
+    returning *;
+end $$;
+grant execute on function public.mcp_create_goal(text, jsonb) to anon, authenticated;
+
+create or replace function public.mcp_end_goal(p_access_hash text, p_id uuid)
+returns setof public.goals language plpgsql security definer set search_path = public as $$
+declare uid uuid;
+begin
+  uid := public.oauth_authenticate(p_access_hash, 'write');
+  return query
+    update public.goals g set status = 'ended', ended_on = current_date
+     where g.id = p_id and g.user_id = uid and g.status = 'active'
+    returning g.*;
+end $$;
+grant execute on function public.mcp_end_goal(text, uuid) to anon, authenticated;

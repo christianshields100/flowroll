@@ -29,6 +29,7 @@ export function LogForm({
   prefillMinutes,
   entryNo,
   demo = false,
+  focus = [],
 }: {
   uid: string;
   defaultGym: string | null;
@@ -45,6 +46,8 @@ export function LogForm({
   entryNo?: number;
   // Read-only sample (/demo/log): every input works, filing is disabled.
   demo?: boolean;
+  // Titles of the athlete's active goals, shown as a reminder while logging.
+  focus?: string[];
 }) {
   const editing = editSession !== null;
   const [state, formAction] = useFormState(
@@ -256,6 +259,31 @@ export function LogForm({
         </Field>
       )}
 
+      {!editing && !demo && focus.length > 0 && state.status !== "ok" && (
+        <div className="border-l-2 border-accent pl-4">
+          <p className="text-[11px] uppercase tracking-dojo text-ink-mute">What you&apos;re working toward</p>
+          <ul className="mt-1.5 space-y-0.5 text-sm text-ink-dim">
+            {focus.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {state.status === "ok" && !editing && (
+        <div className="rise border border-ink p-5" role="status" aria-live="polite">
+          <p className="text-[11px] uppercase tracking-dojo text-accent">✓ Filed</p>
+          <ul className="mt-2 space-y-1 text-sm text-ink leading-relaxed">
+            {state.receipt.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          <a href="/dashboard" className="mt-3 inline-block text-[13px] text-accent hover:text-accent-deep transition-colors">
+            See it on your dashboard →
+          </a>
+        </div>
+      )}
+
       <div className="border-t border-ink pt-5 flex items-center justify-between gap-4 flex-wrap">
         <span className="text-[13px] italic text-ink-mute">
           {demo
@@ -267,9 +295,6 @@ export function LogForm({
               : "One entry at a time."}
         </span>
         <span className="flex items-center gap-4">
-          {state.status === "ok" && !editing && (
-            <span className="text-[13px] text-accent">✓ Filed</span>
-          )}
           {state.status === "error" && (
             <span className="text-sm text-accent">{state.message}</span>
           )}

@@ -4,10 +4,14 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { isSessionMediaRef, MAX_MEDIA_PER_SESSION, toMediaPath } from "@/lib/media";
+import { fetchGoals, settleGoals } from "@/lib/goal-store";
+import { sessionReceipt } from "@/lib/progress";
+import type { SessionRow } from "@/lib/stats";
 
 export type LogActionState =
   | { status: "idle" }
-  | { status: "ok"; sessionId: string }
+  // receipt: what this session changed (totals, firsts, goals), shown once.
+  | { status: "ok"; sessionId: string; receipt: string[] }
   | { status: "error"; message: string };
 
 // Split a free-text "submission" input ("triangle, kimura, rnc") into trimmed array.
@@ -118,9 +122,32 @@ export async function logSession(
     return { status: "error", message: error.message };
   }
 
+  // The receipt: read the whole log back and say what this entry changed.
+  // Never let it block the save — a failed read just means no receipt.
+  let receipt: string[] = [];
+  try {
+    const [{ data: all }, goals] = await Promise.all([
+      supabase
+        .from("sessions")
+        .select(
+          "id, trained_on, duration_min, rounds, subs_hit, subs_caught_in, partners, feel, gym, drilled, note, session_type, comp_result, attire, created_at",
+        )
+        .eq("user_id", user.id),
+      fetchGoals(supabase, user.id),
+    ]);
+    const rows = (all ?? []) as SessionRow[];
+    const logged = rows.find((s) => s.id === data.id);
+    if (logged) {
+      receipt = sessionReceipt(rows, logged, goals);
+      await settleGoals(supabase, user.id, goals, rows);
+    }
+  } catch {
+    receipt = [];
+  }
+
   revalidatePath("/dashboard");
   revalidatePath("/feed");
-  return { status: "ok", sessionId: data.id };
+  return { status: "ok", sessionId: data.id, receipt };
 }
 
 export async function updateSession(

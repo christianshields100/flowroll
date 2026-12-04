@@ -135,6 +135,7 @@ export default async function ConnectPage() {
             "How many hours have I trained since my promotion?",
             "Fix yesterday's session — it was an open mat, 5 rounds, with Dani and Marcus.",
             "I got my second stripe today. Update my profile.",
+            "How am I doing on my goals?",
             "Compare this month to last month.",
           ].map((q) => (
             <li key={q} className="border-l-2 border-accent pl-3 italic text-ink-dim">
@@ -148,8 +149,8 @@ export default async function ConnectPage() {
         <div>
           <p className="text-[11px] uppercase tracking-dojo text-ink-mute">What it can do</p>
           <ul className="mt-3 space-y-1.5 text-sm text-ink-dim">
-            <li>Read your sessions, stats, belt, and home gym</li>
-            <li>Log, edit, and delete sessions</li>
+            <li>Read your sessions, stats, goals, belt, and home gym</li>
+            <li>Log, edit, and delete sessions; set and end goals</li>
             <li>Update your name, belt, stripes, home gym, and privacy</li>
           </ul>
         </div>

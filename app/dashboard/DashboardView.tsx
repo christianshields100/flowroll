@@ -31,6 +31,13 @@ import { SubmissionLedger } from "./SubmissionLedger";
 import { StreakTile } from "./StreakTile";
 import { NotesSearch } from "./NotesSearch";
 import { WeeklyRecap } from "./WeeklyRecap";
+import { WeekStrip } from "./WeekStrip";
+import { DrillToLive, LeakRates } from "./ProgressSignals";
+import { GoalsPanel } from "./GoalsPanel";
+import { drillConversion, leakRates, weekCompare } from "@/lib/progress";
+import { evaluateGoal, goalKey, goalMilestones, MAX_ACTIVE_GOALS, type GoalRow } from "@/lib/goals";
+import { CANONICAL_SUBMISSIONS } from "@/lib/submissions";
+import { isoDate, submissionStats } from "@/lib/stats";
 
 // The dashboard body, shared by /dashboard (the signed-in athlete) and /demo
 // (a read-only sample athlete). Organised around three questions an athlete
@@ -43,6 +50,7 @@ export function DashboardView({
   studyShelves = [],
   showFeedback = false,
   demo = false,
+  goals = [],
 }: {
   profile: { first_name?: string | null; display_name: string } | null;
   sessions: SessionRow[];
@@ -51,6 +59,8 @@ export function DashboardView({
   studyShelves?: { tag: string; title: string; videos: StudyVideo[] }[];
   showFeedback?: boolean;
   demo?: boolean;
+  // Every goal the athlete has set; active ones are scored here from the log.
+  goals?: GoalRow[];
 }) {
   const sessionsData = sessions;
   const history = belts;
@@ -67,7 +77,23 @@ export function DashboardView({
 
   // --- Journey ---
   const journey = journeyHeader(belts, rows, now);
-  const timeline = milestones(belts, rows);
+  const timeline = milestones(belts, rows, goalMilestones(goals));
+
+  // --- Short view and goals ---
+  const week = weekCompare(rows, now);
+  const leaks = leakRates(rows, now);
+  const drills = drillConversion(rows, now);
+  const goalViews = goals
+    .filter((g) => g.status === "active")
+    .map((g) => ({ goal: g, progress: evaluateGoal(g, rows, now) }));
+  const activeGoalKeys = goalViews.map((v) => goalKey(v.goal));
+  const offerGoals = !demo && goalViews.length < MAX_ACTIVE_GOALS;
+  const subOptions = Array.from(
+    new Set([...submissionStats(rows).map((s) => s.name), ...CANONICAL_SUBMISSIONS]),
+  );
+  const todayIso = isoDate(now);
+  const plusDays = (n: number) =>
+    isoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + n));
   const pacing = pace(rows, now);
   const insights = generateInsights(rows, now);
   const trends = submissionTrends(rows, now);
@@ -200,6 +226,7 @@ export function DashboardView({
           <section className="rise rise-1">
             <Question n="I" title="Where you are" />
             <div className="mt-6 space-y-8">
+              <WeekStrip figures={week} />
               {journey && <JourneyHeader data={journey} />}
               <StreakTile streak={streak} totals={totals} />
               <div className="grid lg:grid-cols-[3fr,2fr] gap-10">
@@ -233,6 +260,8 @@ export function DashboardView({
                     insights={insights}
                     sessionCount={rows.length}
                     chatHref={demo ? chatHref : undefined}
+                    offerGoals={offerGoals}
+                    activeGoalKeys={activeGoalKeys}
                   />
                 </div>
               </div>
@@ -240,6 +269,17 @@ export function DashboardView({
               <VolumeViews daily={daily} weekly={weekly} monthly={monthly} />
 
               <StudyShelf shelves={studyShelves} />
+
+              <div className="grid lg:grid-cols-2 gap-10">
+                <div>
+                  <SectionHeading title="Leaks, by rate" hint="Catches per 10 sessions — the last 4 weeks against the 4 before" />
+                  <LeakRates leaks={leaks} offerGoals={offerGoals} activeGoalKeys={activeGoalKeys} />
+                </div>
+                <div>
+                  <SectionHeading title="Drilled, then live" hint="What you practiced, and whether it showed up in rolling" />
+                  <DrillToLive items={drills} />
+                </div>
+              </div>
 
               <div className="grid lg:grid-cols-2 gap-10">
                 <div>
@@ -281,7 +321,23 @@ export function DashboardView({
           {/* ---------------- 3. WHERE YOU'RE GOING ---------------- */}
           <section className="rise rise-3">
             <Question n="III" title="Where you're going" />
-            <div className="mt-6 grid lg:grid-cols-[1fr,1fr] gap-10">
+            <div className="mt-6">
+              <SectionHeading title="Your goals" hint="Up to three at a time, scored from your log — nothing to update by hand" />
+              {demo ? (
+                <p className="mt-4 text-sm italic text-ink-mute">
+                  Sign in to set goals: train three times a week, get caught in something less,
+                  a competition date. The log keeps score.
+                </p>
+              ) : (
+                <GoalsPanel
+                  views={goalViews}
+                  subOptions={subOptions}
+                  todayIso={todayIso}
+                  defaultDue={{ leak: plusDays(56), weapon: plusDays(56), focus: plusDays(42) }}
+                />
+              )}
+            </div>
+            <div className="mt-10 grid lg:grid-cols-[1fr,1fr] gap-10">
               <div>
                 <SectionHeading title="At this pace" hint="Trailing twelve weeks, projected forward" />
                 <p className="mt-4 text-sm text-ink leading-relaxed">
@@ -317,7 +373,7 @@ export function DashboardView({
               <div>
                 <SectionHeading title="What to work on" hint="The coach knows your whole log" />
                 <p className="mt-4 text-sm text-ink-dim leading-relaxed">
-                  Goals are next for this space. Until then, the best plan is a conversation:
+                  Not sure what to aim at? Coach reads your whole log and your goals:
                 </p>
                 <Link
                   href={demo ? chatHref : `/chat?q=${encodeURIComponent("Based on my recent sessions, what are the two things I should focus on for the next month, and why?")}`}

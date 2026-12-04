@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildSessionRow, formatSession, type SessionInput } from "@/lib/coach-tools";
 import { currentStreak, sessionTotals, submissionStats, type SessionRow } from "@/lib/stats";
 import { generateInsights, submissionTrends } from "@/lib/insights";
+import { buildGoalInput, evaluateGoal, goalTitle, leakBaseline, type GoalRow } from "@/lib/goals";
 
 // The MCP server's tools — what Claude, ChatGPT, Cursor etc. can do once an
 // athlete connects FlowRoll. Every tool runs as that athlete through the
@@ -16,7 +17,8 @@ export const MCP_INSTRUCTIONS =
   "to read the log; log_session / log_sessions to save training they describe; " +
   "update_session to fix or complete an entry (never log a duplicate — find the id with " +
   "list_sessions and update it); delete_session to remove one; update_profile for name, " +
-  "belt, stripes, home gym, or privacy. Dates are YYYY-MM-DD. Never give medical or " +
+  "belt, stripes, home gym, or privacy; list_goals for how they stand on their goals; " +
+  "set_goal / end_goal to manage them (max three active, scored from the log). Dates are YYYY-MM-DD. Never give medical or " +
   "injury advice — point them to a professional.";
 
 const DATE = { type: "string", description: "YYYY-MM-DD" };
@@ -115,6 +117,35 @@ export const MCP_TOOLS = [
         promoted_on: { type: "string", description: "YYYY-MM-DD the promotion happened (promotions only; default today)." },
       },
     },
+  },
+  {
+    name: "list_goals",
+    description:
+      "The athlete's goals with where each stands right now (progress, pace, on track or behind), computed from their log. Includes recently finished goals.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "set_goal",
+    description:
+      "Set a goal (max three active). Progress is measured automatically from the log. kind: consistency (target_count = sessions per week), leak (submission; at most target_count catches per per_sessions sessions, by due_on), weapon (submission; target_count finishes by due_on), focus (category; target_count drilled sessions by due_on), event (label; due_on = competition date).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["consistency", "leak", "weapon", "focus", "event"] },
+        submission: { type: "string" },
+        category: { type: "string", enum: ["guard", "passing", "sweeps", "escapes", "takedowns", "back", "top_control", "leg_locks", "submissions"] },
+        label: { type: "string" },
+        target_count: { type: "number" },
+        per_sessions: { type: "number" },
+        due_on: { type: "string", description: "YYYY-MM-DD" },
+      },
+      required: ["kind"],
+    },
+  },
+  {
+    name: "end_goal",
+    description: "Stop tracking an active goal by id (from list_goals). It stays on the athlete's journey timeline as ended.",
+    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   },
 ];
 
@@ -241,6 +272,64 @@ export async function runMcpTool(
     if (error) rpcFail(error.message);
     const saved = (data ?? []) as SessionRow[];
     return text(`Saved ${saved.length} session${saved.length === 1 ? "" : "s"}:\n${saved.map(formatSession).join("\n")}`);
+  }
+
+  if (name === "list_goals" || name === "set_goal") {
+    // Both need the log: to score goals, and to take a leak goal's baseline.
+    const { data: sess, error: sErr } = await supabase.rpc("mcp_sessions", {
+      p_access_hash: tokenHash, p_from: null, p_to: null, p_contains: null, p_limit: 500,
+    });
+    if (sErr) rpcFail(sErr.message);
+    const rows = (sess ?? []) as SessionRow[];
+
+    if (name === "list_goals") {
+      const { data, error } = await supabase.rpc("mcp_goals", { p_access_hash: tokenHash });
+      if (error) rpcFail(error.message);
+      const goals = ((data ?? []) as (GoalRow & { user_id?: string; baseline: number | string | null })[]).map((g) => {
+        const { user_id: _u, ...rest } = g;
+        void _u;
+        return { ...rest, baseline: rest.baseline == null ? null : Number(rest.baseline) } as GoalRow;
+      });
+      if (!goals.length) return text("No goals set yet. Use set_goal to create one (max three active).");
+      return text(
+        JSON.stringify(
+          goals.map((g) => {
+            const p = evaluateGoal(g, rows);
+            return {
+              id: g.id,
+              goal: p.title,
+              kind: g.kind,
+              due_on: g.due_on,
+              status: g.status === "active" ? p.state : g.status,
+              progress: g.status === "active" ? p.headline : g.result,
+              pace: g.status === "active" ? p.pace : null,
+              started: g.starts_on,
+              ended: g.ended_on,
+            };
+          }),
+          null,
+          2,
+        ),
+      );
+    }
+
+    const built = buildGoalInput(a);
+    if (!built.ok) return text(built.error, true);
+    const baseline = built.goal.kind === "leak" && built.goal.submission ? leakBaseline(rows, built.goal.submission) : null;
+    const { error } = await supabase.rpc("mcp_create_goal", { p_access_hash: tokenHash, p_row: { ...built.goal, baseline } });
+    if (error) {
+      if (error.message.includes("too_many_goals")) return text("Three goals are already active. End one first (end_goal).", true);
+      rpcFail(error.message);
+    }
+    return text(`Goal set: ${goalTitle(built.goal)}${built.goal.due_on ? ` (by ${built.goal.due_on})` : ""}. It is scored automatically from the log.`);
+  }
+
+  if (name === "end_goal") {
+    const id = String(a.id ?? "");
+    if (!UUID_RE.test(id)) return text("id must be a goal id from list_goals.", true);
+    const { data, error } = await supabase.rpc("mcp_end_goal", { p_access_hash: tokenHash, p_id: id });
+    if (error) rpcFail(error.message);
+    return (data as unknown[])?.length ? text("Goal ended. It stays on the journey timeline.") : text("No active goal with that id.", true);
   }
 
   if (name === "update_session") {

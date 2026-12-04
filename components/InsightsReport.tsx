@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { INSIGHTS_MIN_SESSIONS, type Insight } from "@/lib/insights";
+import { createGoalFromInsight } from "@/app/dashboard/goal-actions";
 
 // "What's working — and what isn't": the insights engine's sentences, each
 // with an explain-this link that hands the exact question to Coach.
@@ -7,7 +8,12 @@ export function InsightsReport({
   insights,
   sessionCount,
   chatHref,
+  offerGoals = false,
+  activeGoalKeys = [],
 }: {
+  // Show "make this a goal" on insights a goal could act on.
+  offerGoals?: boolean;
+  activeGoalKeys?: string[];
   // Override the "ask Coach" destination (the demo has no live Coach).
   chatHref?: string;
   insights: Insight[];
@@ -56,6 +62,18 @@ export function InsightsReport({
             >
               ask Coach →
             </Link>
+            {offerGoals && i.goal && !activeGoalKeys.includes(`${i.goal.kind}:${i.goal.submission ?? ""}`) && (
+              <form action={createGoalFromInsight} className="inline">
+                <input type="hidden" name="kind" value={i.goal.kind} />
+                <input type="hidden" name="submission" value={i.goal.submission ?? ""} />
+                <button
+                  type="submit"
+                  className="ml-3 whitespace-nowrap text-[11px] text-ink-mute hover:text-accent transition-colors"
+                >
+                  make this a goal →
+                </button>
+              </form>
+            )}
           </span>
         </li>
       ))}

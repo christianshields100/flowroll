@@ -3,6 +3,8 @@ import { AppShell } from "@/components/AppShell";
 import { submissionSuggestions } from "@/lib/submissions";
 import type { SessionRow } from "@/lib/stats";
 import { LogForm } from "./LogForm";
+import { fetchGoals } from "@/lib/goal-store";
+import { goalTitle } from "@/lib/goals";
 
 export default async function LogPage({
   searchParams,
@@ -95,6 +97,9 @@ export default async function LogPage({
   }
 
   const entryNo = (sessionCount ?? 0) + 1;
+  const focus = (await fetchGoals(supabase, user!.id))
+    .filter((g) => g.status === "active")
+    .map((g) => goalTitle(g));
 
   return (
     <AppShell profile={profile} active="log">
@@ -127,6 +132,7 @@ export default async function LogPage({
           partnerSuggestions={partnerSuggestions}
           editSession={editSession}
           entryNo={entryNo}
+          focus={focus}
         />
         </div>
       </div>

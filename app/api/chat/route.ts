@@ -16,6 +16,8 @@ import {
   formatSession,
   runCoachTool,
 } from "@/lib/coach-tools";
+import { fetchGoals } from "@/lib/goal-store";
+import { evaluateGoal, goalSummaryLine } from "@/lib/goals";
 import { journeyHeader, type BeltHistoryRow } from "@/lib/journey";
 import {
   CRISIS_RESPONSE,
@@ -67,6 +69,11 @@ Retrieval tools — pull their history on demand:
   - get_submission_stats — per-submission finished/caught/net/finish-rate for any date range (omit dates for all time).
   - find_videos — search YouTube for instructionals on a specific technique or problem (faster and more targeted than web_search for video recommendations). Share results as the markdown links it returns; if it says video search isn't configured, fall back to web_search or name techniques to study.
 - Tool calls are fast and free; make several when useful (e.g. compare this month vs last by calling get_submission_stats twice). Never claim you can't see older history — query it.
+
+Goals:
+- The athlete can hold up to three goals, each measured automatically from the log: consistency (sessions per week), leak (get caught in a submission less), weapon (finish a submission N times by a date), focus (drill an area N times by a date), event (a competition date). Their current goals and standing are in the context below.
+- When they ask how they're doing, answer from that standing and tie your advice to it. When they ask you to set one, call set_goal with sensible numbers taken from their history; say what you set in one line. Goals are edited, ended, or deleted on the dashboard.
+- Never invent a goal's progress. If it isn't in the context, say so.
 
 Logging sessions by chat:
 - The athlete can log sessions by describing them ("log today: 45 min at Clockwork, 5 rounds, hit two armbars, got caught in a triangle, felt like a 4"). Backfilling past dates and logging many sessions at once are both normal — people catch up on weeks at a time.
@@ -154,7 +161,7 @@ export async function POST(request: Request) {
       supabase
         .from("sessions")
         .select(
-          "id, trained_on, duration_min, rounds, subs_hit, subs_caught_in, partners, feel, gym, drilled, note, attire, created_at",
+          "id, trained_on, duration_min, rounds, subs_hit, subs_caught_in, partners, feel, gym, drilled, note, attire, session_type, comp_result, created_at",
         )
         .eq("user_id", user.id)
         .order("trained_on", { ascending: false }),
@@ -170,6 +177,8 @@ export async function POST(request: Request) {
   const recent = rows.slice(0, RECENT_SESSIONS_INLINE);
   const today = new Date().toISOString().slice(0, 10);
   const journey = journeyHeader((beltRows ?? []) as BeltHistoryRow[], rows);
+  const activeGoals = (await fetchGoals(supabase, user.id)).filter((g) => g.status === "active");
+  const goalLines = activeGoals.map((g) => `- ${goalSummaryLine(g, evaluateGoal(g, rows))}`);
   const dataBlock = [
     `Today's date: ${today}`,
     journey
@@ -181,6 +190,10 @@ export async function POST(request: Request) {
     submissionScorecard(rows)
       ? `All-time submission scorecard (finished/caught, net): ${submissionScorecard(rows, 30)}`
       : ``,
+    ``,
+    goalLines.length
+      ? `Active goals (${goalLines.length} of 3), scored from the log:\n${goalLines.join("\n")}`
+      : `Active goals: none set. They can set up to three on the dashboard, or ask you to (set_goal).`,
     ``,
     `Most recent ${recent.length} of ${rows.length} sessions (newest first) — use query_sessions for anything older:`,
     recent.length

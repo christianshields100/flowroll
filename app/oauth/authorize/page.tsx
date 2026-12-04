@@ -75,12 +75,12 @@ export default async function AuthorizePage({
               <ul className="mt-6 border-t border-ink divide-y divide-paper-line text-sm">
                 <li className="py-3 flex gap-3">
                   <span className="text-accent">✓</span>
-                  <span>Read your sessions, stats, belt, and home gym</span>
+                  <span>Read your sessions, stats, goals, belt, and home gym</span>
                 </li>
                 {wantsWrite && (
                   <li className="py-3 flex gap-3">
                     <span className="text-accent">✓</span>
-                    <span>Log, edit, and delete sessions, and update your profile (name, belt, home gym, privacy)</span>
+                    <span>Log, edit, and delete sessions, set goals, and update your profile (name, belt, home gym, privacy)</span>
                   </li>
                 )}
                 <li className="py-3 flex gap-3 text-ink-mute">

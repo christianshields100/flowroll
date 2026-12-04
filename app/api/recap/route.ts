@@ -3,6 +3,8 @@
 // only when a session has been logged since the recap was written.
 import Anthropic from "@anthropic-ai/sdk";
 import { createClient } from "@/lib/supabase/server";
+import { fetchGoals } from "@/lib/goal-store";
+import { evaluateGoal, goalSummaryLine } from "@/lib/goals";
 import {
   isoDate,
   submissionScorecard,
@@ -87,6 +89,22 @@ export async function POST() {
     );
   }
 
+  // Goal check-in: score each active goal from the sessions since it began.
+  let goalLines: string[] = [];
+  const activeGoals = (await fetchGoals(supabase, user.id)).filter((g) => g.status === "active");
+  if (activeGoals.length) {
+    const since = activeGoals.reduce((m, g) => (g.starts_on < m ? g.starts_on : m), activeGoals[0].starts_on);
+    const { data: goalSessions } = await supabase
+      .from("sessions")
+      .select(
+        "id, trained_on, duration_min, rounds, subs_hit, subs_caught_in, partners, feel, gym, drilled, note, attire, session_type, comp_result, created_at",
+      )
+      .eq("user_id", user.id)
+      .gte("trained_on", since < isoDate(lastWeekStart) ? since : isoDate(lastWeekStart));
+    const scored = (goalSessions ?? []) as SessionRow[];
+    goalLines = activeGoals.map((g) => `- ${goalSummaryLine(g, evaluateGoal(g, scored, now))}`);
+  }
+
   const prompt = [
     `You are Coach, the assistant inside the FlowRoll BJJ training log. Write this athlete's week-so-far recap for their dashboard.`,
     ``,
@@ -101,7 +119,11 @@ export async function POST() {
       ? `This week's submission scorecard (finished/caught, net): ${submissionScorecard(thisWeek)}`
       : ``,
     ``,
-    `Write 2-4 sentences, plain text only (no markdown, no greeting). Conversational, specific, second person. Mention concrete numbers or submissions or note themes where they stand out — volume vs last week, repeated catches, what they drilled. End with one short pointed suggestion.`,
+    goalLines.length
+      ? `Their active goals and where each stands (computed from the log):\n${goalLines.join("\n")}`
+      : ``,
+    ``,
+    `Write 2-4 sentences, plain text only (no markdown, no greeting). Conversational, specific, second person. Mention concrete numbers or submissions or note themes where they stand out — volume vs last week, repeated catches, what they drilled.${goalLines.length ? " Say plainly where they stand on their goals this week, using the numbers given." : ""} End with one short pointed suggestion${goalLines.length ? " that serves a goal" : ""}.`,
   ].join("\n");
 
   const anthropic = new Anthropic();

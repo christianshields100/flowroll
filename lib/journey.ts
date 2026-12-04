@@ -85,7 +85,7 @@ export type Milestone = {
   date: string; // YYYY-MM-DD
   title: string;
   detail?: string;
-  kind: "promotion" | "start" | "volume" | "streak" | "competition" | "first";
+  kind: "promotion" | "start" | "volume" | "streak" | "competition" | "first" | "goal";
 };
 
 const SESSION_MARKS = [1, 10, 25, 50, 100, 250, 500, 1000];
@@ -95,8 +95,9 @@ const HOUR_MARKS = [10, 25, 50, 100, 250, 500, 1000];
 export function milestones(
   history: BeltHistoryRow[],
   sessions: SessionRow[],
+  extra: Milestone[] = [], // e.g. finished goals
 ): Milestone[] {
-  const out: Milestone[] = [];
+  const out: Milestone[] = [...extra];
   const asc = [...sessions].sort(
     (a, b) =>
       a.trained_on.localeCompare(b.trained_on) ||

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { submissionStats, type SessionRow } from "@/lib/stats";
 import { searchStudyVideos, videoUrl, youtubeConfigured } from "@/lib/youtube";
+import { buildGoalInput, goalTitle, leakBaseline } from "@/lib/goals";
 
 // Coach's retrieval tools. The chat context only carries a summary + the most
 // recent sessions; these let the model pull older or aggregate data on demand
@@ -187,6 +188,28 @@ export const COACH_TOOL_DEFINITIONS: Anthropic.Tool[] = [
     input_schema: { type: "object", properties: SESSION_INPUT_PROPS, required: ["trained_on", "duration_min"] },
   },
   {
+    name: "set_goal",
+    description:
+      "Set a goal for the athlete (max three active). Progress is measured automatically from their log. Use numbers grounded in their history. kind: consistency (target_count = sessions per week), leak (submission, at most target_count catches per per_sessions sessions, by due_on), weapon (submission, target_count finishes by due_on), focus (category, target_count drilled sessions by due_on), event (label, due_on = competition date).",
+    input_schema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["consistency", "leak", "weapon", "focus", "event"] },
+        submission: { type: "string", description: "For leak and weapon goals." },
+        category: {
+          type: "string",
+          enum: ["guard", "passing", "sweeps", "escapes", "takedowns", "back", "top_control", "leg_locks", "submissions"],
+          description: "For focus goals.",
+        },
+        label: { type: "string", description: "For event goals: the competition's name." },
+        target_count: { type: "number" },
+        per_sessions: { type: "number", description: "For leak goals." },
+        due_on: { type: "string", description: "YYYY-MM-DD. Required for event; defaults to 6–8 weeks out otherwise." },
+      },
+      required: ["kind"],
+    },
+  },
+  {
     name: "log_sessions",
     description:
       "Save SEVERAL training sessions in one call (up to 50) — backfilling past weeks, pasting a list, etc. One confirmation covers the whole batch; never ask per session. Each item uses the same fields as log_session.",
@@ -298,6 +321,24 @@ export async function runCoachTool(
         `Videos for "${query}" (share as markdown links):`,
         ...videos.map((v) => `- [${v.title}](${videoUrl(v)}) — ${v.channel}`),
       ].join("\n");
+    }
+
+    if (name === "set_goal") {
+      const built = buildGoalInput((input ?? {}) as Record<string, unknown>);
+      if (!built.ok) return `Could not set the goal: ${built.error}`;
+      let baseline: number | null = null;
+      if (built.goal.kind === "leak" && built.goal.submission) {
+        baseline = leakBaseline(await fetchSessions(supabase, userId), built.goal.submission);
+      }
+      const { error } = await supabase.from("goals").insert({ user_id: userId, ...built.goal, baseline });
+      if (error) {
+        return error.message.includes("too_many_goals")
+          ? "They already have three active goals. One has to be ended on the dashboard before another can be set."
+          : `Could not set the goal: ${error.message}`;
+      }
+      revalidatePath("/dashboard");
+      revalidatePath("/log");
+      return `Goal set: ${goalTitle({ ...built.goal })}${built.goal.due_on ? ` (by ${built.goal.due_on})` : ""}. It is on their dashboard and will be scored from the log.`;
     }
 
     if (name === "log_session" || name === "log_sessions") {

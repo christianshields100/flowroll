@@ -10,11 +10,14 @@ import {
 } from "./stats";
 import { categoryCoverage, CATEGORY_LABEL, type Category } from "./taxonomy";
 import { daysBetween, daysSinceLast, humanSpan } from "./journey";
+import type { GoalSuggestion } from "./goals";
 
 export type Insight = {
   kind: "good" | "watch" | "info";
   text: string;
   topic: string; // stable key for "explain this" / dedupe
+  // When the insight points at something a goal could fix or build on.
+  goal?: GoalSuggestion;
 };
 
 export const INSIGHTS_MIN_SESSIONS = 5;
@@ -78,6 +81,7 @@ export function generateInsights(
           change > 0
             ? `You trained ${change}% more in the last 30 days than the 30 before — ${last30.length} sessions, ${Math.round(mins(last30) / 60)} hours on the mat.`
             : `Mat time is down ${Math.abs(change)}% versus the previous 30 days (${last30.length} sessions vs ${prior30.length}). Life happens — just don't let it become a habit.`,
+        goal: change > 0 ? undefined : { kind: "consistency" },
       });
     }
   }
@@ -89,6 +93,7 @@ export function generateInsights(
       kind: "watch",
       topic: "gap",
       text: `It's been ${humanSpan(gap)} since your last session. The mat is patient, but timing is everything — even one short roll resets the rhythm.`,
+      goal: { kind: "consistency" },
     });
   } else {
     const sorted = [...sessions].sort((a, b) => a.trained_on.localeCompare(b.trained_on));
@@ -164,6 +169,7 @@ export function generateInsights(
       kind: "watch",
       topic: "leak",
       text: `The ${leak.name} has caught you ${leak.caught} times in the last 8 weeks — your most persistent leak. Escapes first, then prevention.`,
+      goal: { kind: "leak", submission: leak.name },
     });
   }
   const weapon = last8w.filter((s) => s.hit >= 3 && s.name !== leak?.name).sort((a, b) => b.hit - a.hit)[0];
@@ -172,6 +178,7 @@ export function generateInsights(
       kind: "good",
       topic: "weapon",
       text: `The ${weapon.name} is your sharpest weapon right now — ${weapon.hit} finishes in 8 weeks${weapon.caught ? ` against ${weapon.caught} caught` : ", never caught in it"}.`,
+      goal: { kind: "weapon", submission: weapon.name },
     });
   }
 

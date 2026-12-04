@@ -19,6 +19,7 @@ export function MilestoneTimeline({
     volume: "bg-ink-mute",
     streak: "bg-ink-mute",
     first: "bg-ink",
+    goal: "bg-accent",
   } as const;
 
   return (
