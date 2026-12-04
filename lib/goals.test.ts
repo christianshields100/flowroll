@@ -86,6 +86,12 @@ describe("consistency goals", () => {
     expect(p.pace).toMatch(/Done for this week, 3 weeks running\. Hit in 3 of the last 4 weeks\./);
   });
 
+  it("counts sessions from earlier in the week the goal was set", () => {
+    const setThursday = goal({ starts_on: "2026-12-03" });
+    const p = evaluateGoal(setThursday, [session("2026-11-30"), session("2026-12-01"), session("2026-11-27")], TODAY);
+    expect(p.headline).toBe("2 of 3 this week");
+  });
+
   it("does not hold a partial starting week against the athlete", () => {
     const midweek = goal({ starts_on: "2026-11-26" }); // a Thursday
     const p = evaluateGoal(midweek, [session("2026-11-27")], TODAY);
@@ -212,7 +218,9 @@ describe("creating goals", () => {
       }),
     );
     expect(leakBaseline(log, "Heel hook", TODAY)).toBeCloseTo(0.6);
-    expect(suggestGoal({ kind: "leak", submission: "heel hook" }, log, TODAY)).toMatchObject({ target_count: 3, per_sessions: 10 });
+    expect(suggestGoal({ kind: "leak", submission: "heel hook" }, log, TODAY)).toMatchObject({ target_count: 1, per_sessions: 5 });
+    // Someone who trains once a week gets a window they can actually fill.
+    expect(suggestGoal({ kind: "leak", submission: "heel hook" }, log.slice(0, 3), TODAY)).toMatchObject({ target_count: 1, per_sessions: 4 });
     expect(suggestGoal({ kind: "weapon", submission: "triangle" }, log, TODAY)).toMatchObject({ target_count: 7 });
     expect(suggestGoal({ kind: "consistency" }, log, TODAY)).toMatchObject({ target_count: 2 });
   });

@@ -117,17 +117,19 @@ export function evaluateGoal(g: GoalRow, sessions: SessionRow[], today: Date = n
 
   if (g.kind === "consistency") {
     const target = Math.max(1, g.target_count);
+    // A weekly habit counts the whole week it was set in, including the
+    // sessions already trained before the goal was written down.
+    const startKey = isoDate(weekStart(parseDateOnly(g.starts_on)));
     const perWeek: Record<string, number> = {};
-    scoped.forEach((s) => {
+    sessions.filter((s) => s.trained_on >= startKey).forEach((s) => {
       const k = isoDate(weekStart(parseDateOnly(s.trained_on)));
       perWeek[k] = (perWeek[k] ?? 0) + 1;
     });
     const thisKey = isoDate(weekStart(today));
     const done = perWeek[thisKey] ?? 0;
 
-    // Completed weeks since the goal began. The starting week is partial,
-    // so it only counts when it was hit.
-    const startKey = isoDate(weekStart(parseDateOnly(g.starts_on)));
+    // Completed weeks since the goal began. The starting week may have been
+    // joined late, so it only counts when it was hit.
     const weeks: boolean[] = [];
     for (let k = startKey, i = 0; k < thisKey && i < 520; k = addDays(k, 7), i++) {
       const hit = (perWeek[k] ?? 0) >= target;
@@ -379,10 +381,12 @@ export function suggestGoal(
   const to = isoDate(today);
   const last56 = sessions.filter((x) => x.trained_on > addDays(to, -56) && x.trained_on <= to);
   if (s.kind === "leak" && s.submission) {
-    // Aim for half the current rate, never less than 1 in 10.
+    // Aim for half the current rate. The "per N sessions" window is sized to
+    // how often they train, so the goal can be judged well before its date.
     const base = leakBaseline(sessions, s.submission, today);
-    const target = base == null ? 1 : Math.max(1, Math.floor((base * 10) / 2));
-    return { kind: "leak", submission: s.submission, target_count: target, per_sessions: 10 };
+    const per = Math.min(10, Math.max(4, Math.round(last56.length / 2)));
+    const target = base == null ? 1 : Math.max(1, Math.floor((base * per) / 2));
+    return { kind: "leak", submission: s.submission, target_count: target, per_sessions: per };
   }
   if (s.kind === "weapon" && s.submission) {
     const sub = norm(s.submission);
