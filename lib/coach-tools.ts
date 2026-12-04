@@ -190,18 +190,18 @@ export const COACH_TOOL_DEFINITIONS: Anthropic.Tool[] = [
   {
     name: "set_goal",
     description:
-      "Set a goal for the athlete (max three active). Progress is measured automatically from their log. Use numbers grounded in their history. kind: consistency (target_count = sessions per week), leak (submission, at most target_count catches per per_sessions sessions, by due_on), weapon (submission, target_count finishes by due_on), focus (category, target_count drilled sessions by due_on), event (label, due_on = competition date).",
+      "Set a goal for the athlete (max three active). Progress is measured automatically from their log. Use numbers grounded in their history. kind: consistency (target_count = sessions per week), leak (submission, at most target_count catches per per_sessions sessions, by due_on), weapon (submission, target_count finishes by due_on), focus (category, target_count drilled sessions by due_on), event (label, due_on = competition date), custom (label = any goal in their own words that the log can't measure; they mark it done on the dashboard).",
     input_schema: {
       type: "object",
       properties: {
-        kind: { type: "string", enum: ["consistency", "leak", "weapon", "focus", "event"] },
+        kind: { type: "string", enum: ["consistency", "leak", "weapon", "focus", "event", "custom"] },
         submission: { type: "string", description: "For leak and weapon goals." },
         category: {
           type: "string",
           enum: ["guard", "passing", "sweeps", "escapes", "takedowns", "back", "top_control", "leg_locks", "submissions"],
           description: "For focus goals.",
         },
-        label: { type: "string", description: "For event goals: the competition's name." },
+        label: { type: "string", description: "For event goals: the competition's name. For custom goals: the goal in the athlete's own words (they mark it done themselves; due_on optional)." },
         target_count: { type: "number" },
         per_sessions: { type: "number", description: "For leak goals." },
         due_on: { type: "string", description: "YYYY-MM-DD. Required for event; defaults to 6–8 weeks out otherwise." },

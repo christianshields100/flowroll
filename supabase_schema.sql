@@ -2428,3 +2428,15 @@ begin
     returning g.*;
 end $$;
 grant execute on function public.mcp_end_goal(text, uuid) to anon, authenticated;
+
+-- ============================================================
+-- v24: Goals in the athlete's own words
+-- ============================================================
+-- 'custom' goals carry their text in `label` and are marked done by the
+-- athlete (status → 'achieved'); the log can't score them.
+alter table public.goals drop constraint if exists goals_kind_check;
+alter table public.goals add constraint goals_kind_check
+  check (kind in ('consistency','leak','weapon','focus','event','custom'));
+alter table public.goals drop constraint if exists goals_label_check;
+alter table public.goals add constraint goals_label_check
+  check (label is null or char_length(label) <= 140);

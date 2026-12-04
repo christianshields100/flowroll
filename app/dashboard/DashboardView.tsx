@@ -205,6 +205,27 @@ export function DashboardView({
         </div>
       )}
 
+      {!demo && (
+        <section id="goals" className="rise mt-8 border border-ink p-5 sm:p-7" aria-labelledby="goals-heading">
+          <div className="flex items-baseline justify-between gap-4 flex-wrap">
+            <h2 id="goals-heading" className="text-2xl font-medium tracking-tightish">
+              Your goals
+            </h2>
+            <p className="text-[11px] uppercase tracking-dojo text-ink-mute num">
+              {goalViews.length} of {MAX_ACTIVE_GOALS} set
+            </p>
+          </div>
+          <div className="mt-5">
+            <GoalsPanel
+              views={goalViews}
+              subOptions={subOptions}
+              todayIso={todayIso}
+              defaultDue={{ leak: plusDays(56), weapon: plusDays(56), focus: plusDays(42) }}
+            />
+          </div>
+        </section>
+      )}
+
       {empty ? (
         <div className="mt-10 max-w-xl">
           <p className="text-xl font-medium tracking-tightish">Nothing on record yet.</p>
@@ -321,23 +342,13 @@ export function DashboardView({
           {/* ---------------- 3. WHERE YOU'RE GOING ---------------- */}
           <section className="rise rise-3">
             <Question n="III" title="Where you're going" />
-            <div className="mt-6">
-              <SectionHeading title="Your goals" hint="Up to three at a time, scored from your log — nothing to update by hand" />
-              {demo ? (
-                <p className="mt-4 text-sm italic text-ink-mute">
-                  Sign in to set goals: train three times a week, get caught in something less,
-                  a competition date. The log keeps score.
-                </p>
-              ) : (
-                <GoalsPanel
-                  views={goalViews}
-                  subOptions={subOptions}
-                  todayIso={todayIso}
-                  defaultDue={{ leak: plusDays(56), weapon: plusDays(56), focus: plusDays(42) }}
-                />
-              )}
-            </div>
-            <div className="mt-10 grid lg:grid-cols-[1fr,1fr] gap-10">
+            {demo && (
+              <p className="mt-6 text-sm italic text-ink-mute">
+                Signed-in athletes set up to three goals at the top of this page — in their own
+                words, or measured from the log.
+              </p>
+            )}
+            <div className="mt-6 grid lg:grid-cols-[1fr,1fr] gap-10">
               <div>
                 <SectionHeading title="At this pace" hint="Trailing twelve weeks, projected forward" />
                 <p className="mt-4 text-sm text-ink leading-relaxed">

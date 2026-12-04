@@ -96,6 +96,26 @@ export async function updateGoal(formData: FormData): Promise<GoalActionResult> 
   return { ok: true };
 }
 
+/** "Mark done" on a goal in the athlete's own words — only they can say. */
+export async function completeGoal(id: string): Promise<GoalActionResult> {
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { error: "Not signed in." };
+  const { error } = await supabase
+    .from("goals")
+    .update({ status: "achieved", ended_on: isoDate(new Date()), result: "Marked done" })
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .eq("kind", "custom")
+    .eq("status", "active");
+  if (error) return { error: friendly(error.message) };
+  revalidatePath("/dashboard");
+  revalidatePath("/log");
+  return { ok: true };
+}
+
 /** Stop tracking a goal but keep it on the journey timeline. */
 export async function endGoal(id: string): Promise<GoalActionResult> {
   const supabase = createClient();

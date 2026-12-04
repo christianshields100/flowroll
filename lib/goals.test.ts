@@ -200,6 +200,39 @@ describe("event goals", () => {
   });
 });
 
+describe("goals in your own words", () => {
+  const g = goal({ kind: "custom", label: "Get my purple belt", target_count: 0, starts_on: "2026-11-05", due_on: null });
+
+  it("stays open until the athlete marks it, with training since as context", () => {
+    const p = evaluateGoal(g, [session("2026-11-01"), session("2026-11-10"), session("2026-12-01")], TODAY);
+    expect(p).toMatchObject({ title: "Get my purple belt", state: "on_track", headline: "In progress", resolved: null });
+    expect(p.pace).toBe("2 sessions since you set this. Mark it done when you get there.");
+  });
+
+  it("counts down to an optional date and never settles itself", () => {
+    const dated = { ...g, due_on: "2026-12-17" };
+    expect(evaluateGoal(dated, [], TODAY).headline).toBe("2 weeks left");
+    const late = evaluateGoal(dated, [], new Date(2027, 0, 5));
+    expect(late).toMatchObject({ state: "behind", headline: "Past its date", resolved: null });
+  });
+
+  it("needs words, takes an optional date, and trims the text", () => {
+    expect(buildGoalInput({ kind: "custom", label: "   " }, TODAY).ok).toBe(false);
+    const a = buildGoalInput({ kind: "custom", label: "  Stop getting   stuck in half guard " }, TODAY);
+    expect(a.ok && a.goal).toMatchObject({ label: "Stop getting stuck in half guard", due_on: null, target_count: 0 });
+    const b = buildGoalInput({ kind: "custom", label: "Compete", due_on: "2027-03-14" }, TODAY);
+    expect(b.ok && b.goal.due_on).toBe("2027-03-14");
+    expect(buildGoalInput({ kind: "custom", label: "x".repeat(300) }, TODAY)).toMatchObject({ ok: true, goal: { label: "x".repeat(140) } });
+  });
+
+  it("keeps its own capitalisation on the timeline and stays out of receipts", () => {
+    const done = { ...g, status: "achieved" as const, ended_on: "2026-12-03", result: "Marked done" };
+    expect(goalMilestones([done])[0].title).toBe("Goal met: Get my purple belt");
+    const logged = session("2026-12-03");
+    expect(goalReceiptLines([g], [logged], logged, TODAY)).toEqual([]);
+  });
+});
+
 describe("creating goals", () => {
   it("validates each kind and fills a default date", () => {
     expect(buildGoalInput({ kind: "nope" }, TODAY).ok).toBe(false);

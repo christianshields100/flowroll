@@ -1,16 +1,24 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import {
-  GOAL_KINDS,
+  CUSTOM_GOAL_MAX,
   GOAL_KIND_LABEL,
   MAX_ACTIVE_GOALS,
+  MEASURED_KINDS,
   type GoalKind,
   type GoalProgress,
   type GoalRow,
 } from "@/lib/goals";
 import { CATEGORY_LABEL, type Category } from "@/lib/taxonomy";
-import { createGoal, deleteGoal, endGoal, updateGoal, type GoalActionResult } from "./goal-actions";
+import {
+  completeGoal,
+  createGoal,
+  deleteGoal,
+  endGoal,
+  updateGoal,
+  type GoalActionResult,
+} from "./goal-actions";
 
 export type GoalView = { goal: GoalRow; progress: GoalProgress };
 
@@ -26,15 +34,20 @@ const inputCls =
   "bg-transparent border-0 border-b border-ink px-0 py-1.5 text-[15px] text-ink placeholder:italic placeholder:text-ink-mute focus:outline-none focus:border-b-accent transition-colors";
 const numCls = `${inputCls} w-16 text-center num`;
 const linkCls = "text-[10px] uppercase tracking-dojo transition-colors disabled:opacity-50";
+const chipCls =
+  "pressable text-[12px] px-3 py-1 border border-paper-input text-ink-dim hover:border-ink hover:text-ink transition-colors";
+const chipOnCls = "pressable text-[12px] px-3 py-1 border border-ink bg-ink text-paper";
+
+type Due = { leak: string; weapon: string; focus: string };
 
 function shortDate(iso: string) {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-// The athlete's goals: where each one stands, and the controls to add,
-// change, end, or delete them. Progress is computed on the server from the
-// log; nothing here is entered by hand except the goal itself.
+// The athlete's goals. Writing one takes a single line: type it, add it.
+// Goals in their own words are marked done by them; the five measured kinds
+// are scored on the server from the log and need no upkeep.
 export function GoalsPanel({
   views,
   subOptions,
@@ -44,13 +57,14 @@ export function GoalsPanel({
   views: GoalView[];
   subOptions: string[];
   todayIso: string;
-  defaultDue: { leak: string; weapon: string; focus: string };
+  defaultDue: Due;
 }) {
-  const [adding, setAdding] = useState(false);
+  const [measured, setMeasured] = useState<GoalKind | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ id: string; what: "end" | "delete" } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const quickRef = useRef<HTMLFormElement>(null);
 
   function run(fn: () => Promise<GoalActionResult>, after: () => void) {
     setError(null);
@@ -65,150 +79,218 @@ export function GoalsPanel({
 
   return (
     <div>
-      {views.length === 0 && !adding && (
-        <p className="mt-4 text-sm text-ink-dim leading-relaxed max-w-xl">
-          No goals yet. Pick up to three things to work toward — training three times a
-          week, getting caught in something less, a competition date — and this page keeps
-          score from your log.
-        </p>
-      )}
-
-      <ul className="mt-4">
-        {views.map(({ goal: g, progress: p }) => (
-          <li key={g.id} className={`border-t border-ink py-4 ${pending ? "opacity-60" : ""}`}>
-            <div className="flex items-baseline justify-between gap-4 flex-wrap">
-              <p className="text-[15px] font-medium tracking-tightish text-ink">
-                {p.title}
-                {g.due_on && (
-                  <span className="font-normal text-ink-mute">
-                    {" "}
-                    · {g.kind === "event" ? "on" : "by"} {shortDate(g.due_on)}
-                  </span>
-                )}
-              </p>
-              <span className="flex items-baseline gap-3">
-                {confirm?.id === g.id ? (
-                  <>
-                    <span className="text-[11px] italic text-ink-mute">
-                      {confirm.what === "end" ? "End it and keep it on your timeline?" : "Delete it with no trace?"}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={pending}
-                      className={`${linkCls} text-accent hover:text-accent-deep`}
-                      onClick={() =>
-                        run(
-                          () => (confirm.what === "end" ? endGoal(g.id) : deleteGoal(g.id)),
-                          () => setConfirm((c) => (c?.id === g.id ? null : c)),
-                        )
-                      }
-                    >
-                      Confirm
-                    </button>
-                    <button type="button" className={`${linkCls} text-ink-mute hover:text-ink`} onClick={() => setConfirm(null)}>
-                      Cancel
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className={`${linkCls} text-ink-mute hover:text-accent`}
-                      onClick={() => {
-                        setError(null);
-                        setEditing(editing === g.id ? null : g.id);
-                      }}
-                    >
-                      {editing === g.id ? "Close" : "Edit"}
-                    </button>
-                    <button type="button" className={`${linkCls} text-ink-mute hover:text-accent`} onClick={() => setConfirm({ id: g.id, what: "end" })}>
-                      End
-                    </button>
-                    <button type="button" className={`${linkCls} text-ink-mute hover:text-accent`} onClick={() => setConfirm({ id: g.id, what: "delete" })}>
-                      Delete
-                    </button>
-                  </>
-                )}
-              </span>
-            </div>
-
-            <div
-              className="mt-3 h-[3px] bg-paper-line"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(p.fraction * 100)}
-              aria-label={p.title}
-            >
-              <div
-                className={`h-full ${p.state === "behind" ? "bg-accent" : "bg-ink"}`}
-                style={{ width: `${Math.round(p.fraction * 100)}%` }}
-              />
-            </div>
-
-            <p className="mt-2 text-sm text-ink leading-relaxed">
-              <span className="num font-medium">{p.headline}</span>
-              <span className={`ml-2 text-[10px] uppercase tracking-dojo ${p.state === "behind" ? "text-accent" : "text-ink-mute"}`}>
-                {STATE_LABEL[p.state]}
-              </span>
-              <span className="block text-[13px] text-ink-dim">{p.pace}</span>
-            </p>
-
-            {editing === g.id && (
-              <form
-                className="mt-4 flex items-end gap-4 flex-wrap text-sm text-ink-dim"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const fd = new FormData(e.currentTarget);
-                  run(() => updateGoal(fd), () => setEditing(null));
-                }}
-              >
-                <input type="hidden" name="id" value={g.id} />
-                <GoalFields kind={g.kind} goal={g} todayIso={todayIso} defaultDue={defaultDue} subOptions={subOptions} lockSubject />
-                <button type="submit" disabled={pending} className="pressable bg-ink text-paper px-5 py-2 text-[13px] font-semibold hover:opacity-80 disabled:opacity-50">
-                  Save
-                </button>
-              </form>
-            )}
-          </li>
-        ))}
-      </ul>
-
-      {error && <p className="mt-3 text-sm text-accent">{error}</p>}
-
-      {adding ? (
-        <AddGoal
-          subOptions={subOptions}
-          todayIso={todayIso}
-          defaultDue={defaultDue}
-          pending={pending}
-          onCancel={() => {
-            setAdding(false);
-            setError(null);
-          }}
-          onSubmit={(fd) => run(() => createGoal(fd), () => setAdding(false))}
-        />
-      ) : full ? (
-        <p className="mt-4 text-[13px] italic text-ink-mute">
-          Three goals is the limit. End or finish one to add another.
+      {full ? (
+        <p className="text-sm italic text-ink-mute">
+          Three goals is the limit, so each one gets real attention. Finish or end one to add another.
         </p>
       ) : (
-        <button
-          type="button"
-          onClick={() => {
-            setError(null);
-            setAdding(true);
-          }}
-          className="pressable mt-5 border border-ink px-5 py-2 text-[13px] font-semibold text-ink hover:bg-ink hover:text-paper transition-colors"
-        >
-          Add a goal
-        </button>
+        <>
+          <form
+            ref={quickRef}
+            className="flex items-end gap-x-4 gap-y-3 flex-wrap"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const fd = new FormData(e.currentTarget);
+              run(() => createGoal(fd), () => quickRef.current?.reset());
+            }}
+          >
+            <input type="hidden" name="kind" value="custom" />
+            <input
+              name="label"
+              required
+              maxLength={CUSTOM_GOAL_MAX}
+              autoComplete="off"
+              placeholder="Write a goal in your own words…"
+              aria-label="New goal"
+              className={`${inputCls} flex-1 min-w-[15rem] !text-[17px] !py-2`}
+            />
+            <label className="flex items-end gap-2 text-sm text-ink-mute">
+              by
+              <input type="date" name="due_on" min={todayIso} aria-label="Target date, optional" className={inputCls} />
+            </label>
+            <button
+              type="submit"
+              disabled={pending}
+              className="pressable bg-ink text-paper px-6 py-2.5 text-[13px] font-semibold hover:opacity-80 disabled:opacity-50"
+            >
+              {pending ? "Adding…" : "Add goal"}
+            </button>
+          </form>
+
+          <div className="mt-4 flex items-center gap-2 flex-wrap">
+            <span className="text-[13px] text-ink-mute mr-1">Or have your log keep score:</span>
+            {MEASURED_KINDS.map((k) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={measured === k}
+                onClick={() => {
+                  setError(null);
+                  setMeasured(measured === k ? null : k);
+                }}
+                className={measured === k ? chipOnCls : chipCls}
+              >
+                {GOAL_KIND_LABEL[k]}
+              </button>
+            ))}
+          </div>
+
+          {measured && (
+            <MeasuredForm
+              key={measured}
+              kind={measured}
+              subOptions={subOptions}
+              todayIso={todayIso}
+              defaultDue={defaultDue}
+              pending={pending}
+              onCancel={() => setMeasured(null)}
+              onSubmit={(fd) => run(() => createGoal(fd), () => setMeasured(null))}
+            />
+          )}
+        </>
+      )}
+
+      {error && <p className="mt-3 text-sm text-accent" role="alert">{error}</p>}
+
+      {views.length === 0 ? (
+        <p className="mt-5 text-sm text-ink-dim leading-relaxed max-w-2xl">
+          Nothing set yet. Up to three at a time. Write anything — “compete in March”, “stop getting
+          stuck in half guard” — or pick one the log can measure for you.
+        </p>
+      ) : (
+        <ul className="mt-6">
+          {views.map(({ goal: g, progress: p }) => {
+            const own = g.kind === "custom";
+            return (
+              <li key={g.id} className={`border-t border-ink py-4 ${pending ? "opacity-60" : ""}`}>
+                <div className="flex items-baseline justify-between gap-4 flex-wrap">
+                  <p className="text-[17px] font-medium tracking-tightish text-ink">
+                    {p.title}
+                    {g.due_on && (
+                      <span className="text-[15px] font-normal text-ink-mute">
+                        {" "}
+                        · {g.kind === "event" ? "on" : "by"} {shortDate(g.due_on)}
+                      </span>
+                    )}
+                  </p>
+                  <span className="flex items-baseline gap-3 flex-wrap">
+                    {confirm?.id === g.id ? (
+                      <>
+                        <span className="text-[11px] italic text-ink-mute">
+                          {confirm.what === "end" ? "End it and keep it on your timeline?" : "Delete it with no trace?"}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={pending}
+                          className={`${linkCls} text-accent hover:text-accent-deep`}
+                          onClick={() =>
+                            run(
+                              () => (confirm.what === "end" ? endGoal(g.id) : deleteGoal(g.id)),
+                              () => setConfirm((c) => (c?.id === g.id ? null : c)),
+                            )
+                          }
+                        >
+                          Confirm
+                        </button>
+                        <button type="button" className={`${linkCls} text-ink-mute hover:text-ink`} onClick={() => setConfirm(null)}>
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        {own && (
+                          <button
+                            type="button"
+                            disabled={pending}
+                            onClick={() => run(() => completeGoal(g.id), () => undefined)}
+                            className="pressable text-[11px] uppercase tracking-dojo border border-ink px-3 py-1 text-ink hover:bg-ink hover:text-paper transition-colors disabled:opacity-50"
+                          >
+                            ✓ Mark done
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={`${linkCls} text-ink-mute hover:text-accent`}
+                          onClick={() => {
+                            setError(null);
+                            setEditing(editing === g.id ? null : g.id);
+                          }}
+                        >
+                          {editing === g.id ? "Close" : "Edit"}
+                        </button>
+                        <button type="button" className={`${linkCls} text-ink-mute hover:text-accent`} onClick={() => setConfirm({ id: g.id, what: "end" })}>
+                          End
+                        </button>
+                        <button type="button" className={`${linkCls} text-ink-mute hover:text-accent`} onClick={() => setConfirm({ id: g.id, what: "delete" })}>
+                          Delete
+                        </button>
+                      </>
+                    )}
+                  </span>
+                </div>
+
+                {!(own && !g.due_on) && (
+                  <div
+                    className="mt-3 h-[3px] bg-paper-line"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(p.fraction * 100)}
+                    aria-label={own ? `${p.title}: time elapsed` : p.title}
+                  >
+                    <div
+                      className={`h-full ${p.state === "behind" ? "bg-accent" : "bg-ink"}`}
+                      style={{ width: `${Math.round(p.fraction * 100)}%` }}
+                    />
+                  </div>
+                )}
+
+                <p className="mt-2 text-sm text-ink leading-relaxed">
+                  <span className="num font-medium">{p.headline}</span>
+                  {!own || p.state === "behind" ? (
+                    <span className={`ml-2 text-[10px] uppercase tracking-dojo ${p.state === "behind" ? "text-accent" : "text-ink-mute"}`}>
+                      {own ? "Needs a decision" : STATE_LABEL[p.state]}
+                    </span>
+                  ) : null}
+                  <span className="block text-[13px] text-ink-dim">{p.pace}</span>
+                </p>
+
+                {editing === g.id && (
+                  <form
+                    className="mt-4 flex items-end gap-4 flex-wrap text-sm text-ink-dim"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const fd = new FormData(e.currentTarget);
+                      run(() => updateGoal(fd), () => setEditing(null));
+                    }}
+                  >
+                    <input type="hidden" name="id" value={g.id} />
+                    <GoalFields kind={g.kind} goal={g} todayIso={todayIso} defaultDue={defaultDue} subOptions={subOptions} lockSubject />
+                    <button type="submit" disabled={pending} className="pressable bg-ink text-paper px-5 py-2 text-[13px] font-semibold hover:opacity-80 disabled:opacity-50">
+                      Save
+                    </button>
+                  </form>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );
 }
 
-function AddGoal({
+const HINT: Record<GoalKind, string> = {
+  consistency: "A standing habit. Counted every week from your sessions.",
+  leak: "Counted from what you log under “caught in”.",
+  weapon: "Counted from the submissions you log as finished.",
+  focus: "Counted from what you write under “drilled”.",
+  event: "Closes itself when you log a competition on the day.",
+  custom: "",
+};
+
+function MeasuredForm({
+  kind,
   subOptions,
   todayIso,
   defaultDue,
@@ -216,52 +298,27 @@ function AddGoal({
   onCancel,
   onSubmit,
 }: {
+  kind: GoalKind;
   subOptions: string[];
   todayIso: string;
-  defaultDue: { leak: string; weapon: string; focus: string };
+  defaultDue: Due;
   pending: boolean;
   onCancel: () => void;
   onSubmit: (fd: FormData) => void;
 }) {
-  const [kind, setKind] = useState<GoalKind>("consistency");
-  const hint: Record<GoalKind, string> = {
-    consistency: "A standing habit. Counted every week from your sessions.",
-    leak: "Counted from what you log under “caught in”.",
-    weapon: "Counted from the submissions you log as finished.",
-    focus: "Counted from what you write under “drilled”.",
-    event: "Closes itself when you log a competition on the day.",
-  };
   return (
     <form
-      className="mt-5 border border-ink p-5"
+      className="mt-4 border border-ink p-5"
       onSubmit={(e) => {
         e.preventDefault();
         onSubmit(new FormData(e.currentTarget));
       }}
     >
-      <p className="text-[11px] uppercase tracking-dojo text-ink-mute">New goal</p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {GOAL_KINDS.map((k) => (
-          <button
-            key={k}
-            type="button"
-            onClick={() => setKind(k)}
-            aria-pressed={kind === k}
-            className={
-              kind === k
-                ? "pressable text-[12px] px-3 py-1 border border-ink bg-ink text-paper"
-                : "pressable text-[12px] px-3 py-1 border border-paper-input text-ink-dim hover:border-ink hover:text-ink"
-            }
-          >
-            {GOAL_KIND_LABEL[k]}
-          </button>
-        ))}
-      </div>
       <input type="hidden" name="kind" value={kind} />
-      <div className="mt-5 flex items-end gap-x-4 gap-y-3 flex-wrap text-sm text-ink-dim">
-        <GoalFields key={kind} kind={kind} todayIso={todayIso} defaultDue={defaultDue} subOptions={subOptions} />
+      <div className="flex items-end gap-x-4 gap-y-3 flex-wrap text-sm text-ink-dim">
+        <GoalFields kind={kind} todayIso={todayIso} defaultDue={defaultDue} subOptions={subOptions} />
       </div>
-      <p className="mt-3 text-[12px] italic text-ink-mute">{hint[kind]}</p>
+      <p className="mt-3 text-[12px] italic text-ink-mute">{HINT[kind]}</p>
       <div className="mt-5 flex items-center gap-4">
         <button type="submit" disabled={pending} className="pressable bg-ink text-paper px-6 py-2.5 text-[13px] font-semibold hover:opacity-80 disabled:opacity-50">
           {pending ? "Saving…" : "Set this goal"}
@@ -274,8 +331,9 @@ function AddGoal({
   );
 }
 
-// The sentence-shaped inputs for each kind. When editing, what the goal is
-// about (the submission or focus area) is fixed; only the numbers change.
+// The sentence-shaped inputs for each kind. When editing a measured goal,
+// what it is about (the submission or focus area) is fixed; only the
+// numbers change. An own-words goal can be reworded freely.
 function GoalFields({
   kind,
   goal,
@@ -287,7 +345,7 @@ function GoalFields({
   kind: GoalKind;
   goal?: GoalRow;
   todayIso: string;
-  defaultDue: { leak: string; weapon: string; focus: string };
+  defaultDue: Due;
   subOptions: string[];
   lockSubject?: boolean;
 }) {
@@ -317,6 +375,24 @@ function GoalFields({
     </label>
   );
 
+  if (kind === "custom") {
+    return (
+      <>
+        <input
+          name="label"
+          required
+          maxLength={CUSTOM_GOAL_MAX}
+          defaultValue={goal?.label ?? ""}
+          aria-label="Goal"
+          className={`${inputCls} flex-1 min-w-[15rem]`}
+        />
+        <label className="flex items-end gap-2">
+          by
+          <input type="date" name="due_on" min={todayIso} defaultValue={goal?.due_on ?? ""} aria-label="Target date, optional" className={inputCls} />
+        </label>
+      </>
+    );
+  }
   if (kind === "consistency") {
     return (
       <label className="flex items-end gap-2">
@@ -351,7 +427,10 @@ function GoalFields({
           Finish
           <input type="number" name="target_count" min={1} max={500} required defaultValue={goal?.target_count ?? 10} aria-label="Finishes" className={numCls} />
         </label>
-        <span className="flex items-end gap-2">{subject}{lockSubject ? " finishes" : ""}</span>
+        <span className="flex items-end gap-2">
+          {subject}
+          {lockSubject ? " finishes" : ""}
+        </span>
         {by(defaultDue.weapon)}
       </>
     );

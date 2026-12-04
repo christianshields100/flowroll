@@ -1,14 +1,17 @@
-// Goals — commitments the log can measure by itself. An athlete never
-// updates a goal by hand: every number here is computed from sessions.
+// Goals. Five kinds are measured from the log and never updated by hand:
+// every number is computed from sessions. The sixth, "custom", is a goal in
+// the athlete's own words; only they know when it's done, so they mark it.
 // Pure functions only (no Supabase, no React); `today` is injectable.
 import { isoDate, parseDateOnly, weekStart, type SessionRow } from "./stats";
 import { CATEGORY_LABEL, classifyText, type Category } from "./taxonomy";
 import type { Milestone } from "./journey";
 
-export type GoalKind = "consistency" | "leak" | "weapon" | "focus" | "event";
+export type GoalKind = "consistency" | "leak" | "weapon" | "focus" | "event" | "custom";
 export type GoalStatus = "active" | "achieved" | "missed" | "ended";
 
-export const GOAL_KINDS: GoalKind[] = ["consistency", "leak", "weapon", "focus", "event"];
+export const MEASURED_KINDS: GoalKind[] = ["consistency", "leak", "weapon", "focus", "event"];
+export const GOAL_KINDS: GoalKind[] = [...MEASURED_KINDS, "custom"];
+export const CUSTOM_GOAL_MAX = 140;
 export const MAX_ACTIVE_GOALS = 3;
 
 export const GOAL_KIND_LABEL: Record<GoalKind, string> = {
@@ -17,6 +20,7 @@ export const GOAL_KIND_LABEL: Record<GoalKind, string> = {
   weapon: "Build a weapon",
   focus: "Focus block",
   event: "Competition",
+  custom: "In your own words",
 };
 
 export type GoalRow = {
@@ -24,7 +28,7 @@ export type GoalRow = {
   kind: GoalKind;
   submission: string | null; // leak, weapon
   category: Category | null; // focus
-  label: string | null; // event
+  label: string | null; // event: the competition's name · custom: the goal itself
   // consistency: sessions per week · leak: max catches · weapon: finishes ·
   // focus: sessions that drilled the category · event: unused
   target_count: number;
@@ -86,6 +90,8 @@ export function goalTitle(g: Pick<GoalRow, "kind" | "submission" | "category" | 
       return `Drill ${g.category ? CATEGORY_LABEL[g.category].toLowerCase() : "a focus area"} ${t} ${plural(t, "time")}`;
     case "event":
       return g.label?.trim() || "Competition";
+    case "custom":
+      return g.label?.trim() || "My goal";
   }
 }
 
@@ -162,6 +168,28 @@ export function evaluateGoal(g: GoalRow, sessions: SessionRow[], today: Date = n
       fraction: clamp01(done / target),
       headline: done > target ? `${done} this week, past your ${target}` : `${done} of ${target} this week`,
       pace,
+    };
+  }
+
+  if (g.kind === "custom") {
+    // Only the athlete can say when this is done. The log still adds context:
+    // how much they've trained since writing it down, and the time left.
+    const since = sessions.filter((s) => s.trained_on >= g.starts_on && s.trained_on <= todayIso).length;
+    const trained = `${since} ${plural(since, "session")} since you set this.`;
+    if (!g.due_on) {
+      return { ...base, state: "on_track", fraction: 0, headline: "In progress", pace: `${trained} Mark it done when you get there.` };
+    }
+    if (todayIso > g.due_on) {
+      return { ...base, state: "behind", fraction: 1, headline: "Past its date", pace: `${trained} Mark it done, move the date, or end it.` };
+    }
+    const left = daysApart(todayIso, g.due_on);
+    const total = Math.max(1, daysApart(g.starts_on, g.due_on));
+    return {
+      ...base,
+      state: "on_track",
+      fraction: clamp01(daysApart(g.starts_on, todayIso) / total),
+      headline: left === 0 ? "Due today" : `${span(left)} left`,
+      pace: `${trained} Mark it done when you get there.`,
     };
   }
 
@@ -307,7 +335,7 @@ export type GoalInput = {
   due_on: string | null;
 };
 
-const DEFAULT_WEEKS: Record<GoalKind, number> = { consistency: 0, leak: 8, weapon: 8, focus: 6, event: 0 };
+const DEFAULT_WEEKS: Record<GoalKind, number> = { consistency: 0, leak: 8, weapon: 8, focus: 6, event: 0, custom: 0 };
 
 /** Validate raw form/tool input into an insertable goal, or say why not. */
 export function buildGoalInput(
@@ -323,7 +351,7 @@ export function buildGoalInput(
   let due: string | null = str(raw.due_on) || null;
   if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) return { ok: false, error: "The date must be YYYY-MM-DD." };
   if (kind === "consistency") due = null;
-  else if (!due) {
+  else if (!due && kind !== "custom") {
     if (kind === "event") return { ok: false, error: "Pick the competition date." };
     due = addDays(todayIso, DEFAULT_WEEKS[kind] * 7);
   }
@@ -359,6 +387,10 @@ export function buildGoalInput(
     if (!(target >= 1 && target <= 200)) return { ok: false, error: "Sessions must be 1–200." };
     goal.category = cat;
     goal.target_count = target;
+  } else if (kind === "custom") {
+    const label = str(raw.label).replace(/\s+/g, " ").slice(0, CUSTOM_GOAL_MAX);
+    if (!label) return { ok: false, error: "Write the goal first." };
+    goal.label = label;
   } else {
     goal.label = str(raw.label).slice(0, 80) || null;
   }
@@ -412,7 +444,7 @@ export function goalMilestones(goals: GoalRow[]): Milestone[] {
     .filter((g) => g.status !== "active" && g.ended_on)
     .map((g) => ({
       date: g.ended_on as string,
-      title: `${g.status === "achieved" ? "Goal met" : g.status === "missed" ? "Goal missed" : "Goal ended"}: ${goalTitle(g).toLowerCase()}`,
+      title: `${g.status === "achieved" ? "Goal met" : g.status === "missed" ? "Goal missed" : "Goal ended"}: ${g.kind === "custom" ? goalTitle(g) : goalTitle(g).toLowerCase()}`,
       detail: g.result ?? undefined,
       kind: "goal" as const,
     }));

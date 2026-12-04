@@ -127,11 +127,11 @@ export const MCP_TOOLS = [
   {
     name: "set_goal",
     description:
-      "Set a goal (max three active). Progress is measured automatically from the log. kind: consistency (target_count = sessions per week), leak (submission; at most target_count catches per per_sessions sessions, by due_on), weapon (submission; target_count finishes by due_on), focus (category; target_count drilled sessions by due_on), event (label; due_on = competition date).",
+      "Set a goal (max three active). Progress is measured automatically from the log. kind: consistency (target_count = sessions per week), leak (submission; at most target_count catches per per_sessions sessions, by due_on), weapon (submission; target_count finishes by due_on), focus (category; target_count drilled sessions by due_on), event (label; due_on = competition date), custom (label = a goal in the athlete's own words; due_on optional; they mark it done themselves in FlowRoll).",
     inputSchema: {
       type: "object",
       properties: {
-        kind: { type: "string", enum: ["consistency", "leak", "weapon", "focus", "event"] },
+        kind: { type: "string", enum: ["consistency", "leak", "weapon", "focus", "event", "custom"] },
         submission: { type: "string" },
         category: { type: "string", enum: ["guard", "passing", "sweeps", "escapes", "takedowns", "back", "top_control", "leg_locks", "submissions"] },
         label: { type: "string" },
