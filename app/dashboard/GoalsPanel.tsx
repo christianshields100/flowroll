@@ -99,7 +99,7 @@ export function GoalsPanel({
                       onClick={() =>
                         run(
                           () => (confirm.what === "end" ? endGoal(g.id) : deleteGoal(g.id)),
-                          () => setConfirm(null),
+                          () => setConfirm((c) => (c?.id === g.id ? null : c)),
                         )
                       }
                     >
