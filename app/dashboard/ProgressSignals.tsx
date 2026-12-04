@@ -19,8 +19,14 @@ export function LeakRates({
   }
   const mark = { better: "▼", worse: "▲", flat: "—", new: "●" } as const;
   const word = { better: "less often", worse: "more often", flat: "holding", new: "new" } as const;
+  const thin = leaks.some((l) => l.rateNow == null || l.ratePrev == null);
   return (
     <ul className="mt-4">
+      {thin && (
+        <li className="pb-2 text-[12px] italic text-ink-mute">
+          Fewer than three sessions in one of the windows, so these are counts. Rates appear with more training.
+        </li>
+      )}
       {leaks.map((l) => (
         <li key={l.name} className="border-t border-paper-line py-2.5 flex items-baseline justify-between gap-3">
           <span className="min-w-0">
@@ -35,12 +41,21 @@ export function LeakRates({
               </form>
             )}
           </span>
-          <span className="text-[13px] num text-ink-dim whitespace-nowrap">
-            {per10(l.rateNow)} <span className="text-ink-mute">per 10 · was {per10(l.ratePrev)}</span>{" "}
-            <span className={l.direction === "better" ? "text-accent" : "text-ink-mute"}>
-              {mark[l.direction]} {word[l.direction]}
+          {l.rateNow == null || l.ratePrev == null ? (
+            <span className="text-[13px] num text-ink-dim whitespace-nowrap">
+              {l.caughtNow} in {l.sessionsNow} {l.sessionsNow === 1 ? "session" : "sessions"}{" "}
+              <span className="text-ink-mute">
+                · {l.caughtPrev} in {l.sessionsPrev} before
+              </span>
             </span>
-          </span>
+          ) : (
+            <span className="text-[13px] num text-ink-dim whitespace-nowrap">
+              {per10(l.rateNow)} <span className="text-ink-mute">per 10 · was {per10(l.ratePrev)}</span>{" "}
+              <span className={l.direction === "better" ? "text-accent" : "text-ink-mute"}>
+                {mark[l.direction]} {word[l.direction]}
+              </span>
+            </span>
+          )}
         </li>
       ))}
     </ul>

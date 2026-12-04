@@ -35,7 +35,7 @@ export function WeekStrip({ figures }: { figures: WeekFigure[] }) {
                 className={`mt-1.5 text-[12px] num ${flat ? "text-ink-mute" : good ? "text-accent" : "text-ink-dim"}`}
                 title={`Last week by this day: ${show(f, f.prev)}`}
               >
-                {flat ? delta : `${good ? "▲" : "▼"} ${delta}`}
+                {flat ? delta : `${diff! > 0 ? "▲" : "▼"} ${delta}`}
                 <span className="sr-only"> versus last week</span>
               </dd>
             </div>
