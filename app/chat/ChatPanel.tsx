@@ -28,6 +28,16 @@ export function ChatPanel({
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [pendingClear, startClear] = useTransition();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  // The message box wraps and grows with what's typed, up to a cap, then
+  // scrolls. Re-measured on every change (and when a question is prefilled).
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+  }, [input]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
@@ -156,14 +166,23 @@ export function ChatPanel({
           send(input);
         }}
       >
-        <input
-          type="text"
+        <textarea
+          ref={inputRef}
+          rows={1}
           value={input}
           onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            // Enter sends; Shift+Enter starts a new line. On touch keyboards
+            // Return is a new line and the Ask button sends.
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+            if (window.matchMedia("(pointer: coarse)").matches) return;
+            e.preventDefault();
+            send(input);
+          }}
           placeholder="Ask about your game…"
           aria-label="Message the Coach"
           disabled={busy}
-          className="flex-1 bg-transparent border-b border-ink px-0 py-2.5 text-[15px] text-ink placeholder:italic placeholder:text-ink-mute focus:outline-none focus:border-b-accent transition-colors disabled:opacity-60"
+          className="flex-1 resize-none overflow-y-auto bg-transparent border-0 border-b border-ink px-0 py-2.5 text-[15px] leading-relaxed text-ink placeholder:italic placeholder:text-ink-mute focus:outline-none focus:ring-0 focus:border-b-accent transition-colors disabled:opacity-60"
         />
         <button
           type="submit"
