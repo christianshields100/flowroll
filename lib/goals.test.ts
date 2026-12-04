@@ -86,6 +86,13 @@ describe("consistency goals", () => {
     expect(p.pace).toMatch(/Done for this week, 3 weeks running\. Hit in 3 of the last 4 weeks\./);
   });
 
+  it("reads naturally past the target", () => {
+    const log = ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03"].map((d) => session(d));
+    const p = evaluateGoal(g, log, TODAY);
+    expect(p.headline).toBe("4 this week, past your 3");
+    expect(goalReceiptLines([g], log, log[3], TODAY)).toEqual(["Weekly goal met: 4 this week, past your 3."]);
+  });
+
   it("counts sessions from earlier in the week the goal was set", () => {
     const setThursday = goal({ starts_on: "2026-12-03" });
     const p = evaluateGoal(setThursday, [session("2026-11-30"), session("2026-12-01"), session("2026-11-27")], TODAY);

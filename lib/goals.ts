@@ -156,7 +156,13 @@ export function evaluateGoal(g: GoalRow, sessions: SessionRow[], today: Date = n
       state = "behind";
       pace = `${remaining} to go with ${daysLeft} ${plural(daysLeft, "day")} left this week.${history}`;
     }
-    return { ...base, state, fraction: clamp01(done / target), headline: `${done} of ${target} this week`, pace };
+    return {
+      ...base,
+      state,
+      fraction: clamp01(done / target),
+      headline: done > target ? `${done} this week, past your ${target}` : `${done} of ${target} this week`,
+      pace,
+    };
   }
 
   const due = g.due_on ?? addDays(g.starts_on, 56);
@@ -427,7 +433,7 @@ export function goalReceiptLines(
       const n = goalCount(g, logged);
       if (g.kind === "consistency") {
         const thisWeek = isoDate(weekStart(parseDateOnly(logged.trained_on))) === isoDate(weekStart(today));
-        if (thisWeek) out.push(`Weekly goal: ${p.headline}.`);
+        if (thisWeek) out.push(p.fraction >= 1 ? `Weekly goal met: ${p.headline}.` : `Weekly goal: ${p.headline}.`);
       } else if (g.kind === "weapon" && n > 0) {
         out.push(p.state === "achieved" ? `Goal met: ${p.title}.` : `${cap(g.submission ?? "")} goal: ${p.headline}.`);
       } else if (g.kind === "focus" && n > 0) {
